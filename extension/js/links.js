@@ -30,7 +30,7 @@ function tile(link) {
   const face = src ? el('img', { src, alt: '', draggable: false, referrerPolicy: 'no-referrer' }) : letter(link);
   if (src) face.addEventListener('error', () => face.replaceWith(letter(link)));
   const node = el('div', { class: 'tile card', draggable: 'true' },
-    el('a', { href: link.url, target: '_blank', rel: 'noopener', 'aria-label': link.name, draggable: false }, face, el('span', { class: 'name' }, link.name)),
+    el('a', { href: link.url, target: '_blank', rel: 'noopener', 'aria-label': link.name, draggable: false }, face),
     el('button', { type: 'button', class: 'edit', 'aria-label': `Edit ${link.name}`, onclick: () => openDialog(link) }, icon('edit', 18)));
   node.dataset.id = link.id;
   node.addEventListener('dragstart', (event) => {

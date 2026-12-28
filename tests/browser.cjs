@@ -82,7 +82,7 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
     await page.click('.add'); await page.fill('#link-url', url); await page.fill('#link-name', name); await page.click('#link-form .go');
   }
   await wait(async () => (await page.locator('.tile img').count()) === 3, 'icons');
-  const names = () => page.locator('.tile .name').allTextContents();
+  const names = () => page.locator('.tile a').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
   assert.deepEqual(await names(), ['Instagram', 'Facebook', 'Plain', 'Spotify']);
   await page.locator('.tile').nth(3).dragTo(page.locator('.tile').nth(0), { targetPosition: { x: 20, y: 60 } });
   await wait(async () => (await names())[0] === 'Spotify', 'drag');
