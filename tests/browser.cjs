@@ -1,0 +1,119 @@
+// Drives the real extension in Chromium. Run: node tests/browser.cjs [folder for screenshots]
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const shots = process.argv[2];
+const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const flat = (n) => day(n).replaceAll('-', '');
+const FILE = `- [x] water office fern 🔁 every week 📅 ${day(-9)}\n- [ ] water office fern 🔁 every week 📅 ${day(-1)}\n- [ ] return library books 📅 ${day(10)}\n- [x] buy lightbulbs\n- [ ] Email Alex about paint 📅 ${day(8)}\n- [ ] Water the plants 📅 ${day(0)}\n- [ ] look up trains in [[France]]\n`;
+const ev = (i, s, a, b) => `BEGIN:VEVENT\r\nUID:${i}\r\nSUMMARY:${s}\r\nDTSTART${a}\r\nDTEND${b}\r\nEND:VEVENT\r\n`;
+const cal = (body) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${body}END:VCALENDAR\r\n`;
+const A = cal(ev(1, 'Dentist', `:${flat(1)}T100000`, `:${flat(1)}T110000`) + ev(2, 'Day off <b>x</b>', `;VALUE=DATE:${flat(4)}`, `;VALUE=DATE:${flat(5)}`));
+const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T200000`) + ev(4, 'Brunch', `:${flat(5)}T110000`, `:${flat(5)}T120000`));
+
+(async () => {
+  const ext = path.resolve(__dirname, '../extension');
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-'));
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 }, colorScheme: 'light', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
+  const errors = [];
+  let calendarDown = false;
+  const png = fs.readFileSync(path.join(ext, 'icons/128.png'));
+  await context.route(/^https?:/, (route) => {
+    const url = route.request().url();
+    if (url.includes('/ical/')) return calendarDown ? route.abort() : route.fulfill({ contentType: 'text/calendar', headers: { 'access-control-allow-origin': '*' }, body: url.includes('/a/') ? A : B });
+    if (url.includes('google.com/search')) return route.fulfill({ contentType: 'text/html', body: 'results' });
+    if (url.includes('apple-touch-icon') && !url.includes('noicon')) return route.fulfill({ contentType: 'image/png', body: png });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/404/.test(m.text()) && errors.push(m.text()));
+  await page.goto('chrome://newtab');
+  const base = await page.evaluate(() => location.href);
+  assert.match(base, /^chrome-extension:.*newtab\.html$/, 'new tab is Home Base');
+  const text = (s) => page.locator(s).allInnerTexts();
+  const wait = async (check, what) => { for (let i = 0; i < 60; i++) { if (await check()) return; await page.waitForTimeout(100); } assert.fail(`timed out: ${what}`); };
+  const shot = (n) => shots && page.screenshot({ path: path.join(shots, `${n}.png`) });
+
+  await page.getByRole('button', { name: 'Choose file' }).waitFor();
+  await shot('1-first-run');
+
+  // A real file handle, from the browser's private storage, stands in for the picker's result.
+  await page.evaluate(async (body) => {
+    const root = await navigator.storage.getDirectory();
+    const h = await root.getFileHandle('Tasks & Chores.md', { create: true });
+    const w = await h.createWritable(); await w.write(body); await w.close();
+    window.showOpenFilePicker = async () => [h];
+    h.__proto__.requestPermission ??= async () => 'granted';
+  }, FILE);
+  const disk = () => page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('Tasks & Chores.md')).getFile()).text());
+  await page.getByRole('button', { name: 'Choose file' }).click();
+  await wait(async () => (await text('#todo-now .t')).length === 3, 'to-dos');
+  assert.deepEqual(await text('#todo-now .t'), ['water office fern', 'Water the plants', 'look up trains in France']);
+  assert.match((await text('#todo-now .when'))[0], /^Overdue/);
+
+  // Check off, undo, repeat, add.
+  await page.getByLabel('Water the plants').click();
+  await wait(async () => (await disk()).includes('- [x] Water the plants'), 'check saved');
+  assert.equal(await disk(), FILE.replace('- [ ] Water', '- [x] Water'));
+  await page.getByLabel('Water the plants').click();
+  await wait(async () => (await disk()) === FILE, 'undo saved');
+  await page.getByLabel('water office fern').click();
+  await wait(async () => (await disk()).includes(`- [ ] water office fern 🔁 every week 📅 ${day(6)}\n- [x] water office fern 🔁 every week 📅 ${day(-1)}`), 'repeat saved');
+  await page.fill('#todo-new', 'Call mom'); await page.keyboard.press('Enter');
+  await wait(async () => (await disk()).endsWith(`- [ ] Call mom 📅 ${day(0)}\n`), 'add saved');
+  await wait(async () => (await page.inputValue('#todo-new')) === '', 'box cleared');
+  // An edit made elsewhere shows up by itself.
+  await page.evaluate(async () => { const h = await (await navigator.storage.getDirectory()).getFileHandle('Tasks & Chores.md'); const t = await (await h.getFile()).text(); const w = await h.createWritable(); await w.write(t + '- [ ] From Obsidian\n'); await w.close(); });
+  await page.getByLabel('From Obsidian').waitFor({ timeout: 8000 });
+  await page.click('#todo-more');
+  assert.deepEqual(await text('#todo-later .t'), ['water office fern', 'Email Alex about paint', 'return library books']);
+  await page.click('#todo-more');
+
+  // Links.
+  for (const [url, name] of [['instagram.com', ''], ['https://www.facebook.com/', ''], ['noicon.com', 'Plain'], ['spotify.com', '']]) {
+    await page.click('.add'); await page.fill('#link-url', url); await page.fill('#link-name', name); await page.click('#link-form .go');
+  }
+  await wait(async () => (await page.locator('.tile img').count()) === 3, 'icons');
+  const names = () => page.locator('.tile .name').allTextContents();
+  assert.deepEqual(await names(), ['Instagram', 'Facebook', 'Plain', 'Spotify']);
+  await page.locator('.tile').nth(3).dragTo(page.locator('.tile').nth(0), { targetPosition: { x: 20, y: 60 } });
+  await wait(async () => (await names())[0] === 'Spotify', 'drag');
+  await page.locator('.tile').nth(1).hover(); await page.getByLabel('Edit Instagram').click(); await shot('2-dialog');
+  await page.fill('#link-group', 'Social'); await page.click('#link-form .go');
+  await page.locator('#links h2', { hasText: 'Social' }).waitFor();
+  assert.deepEqual(await names(), ['Spotify', 'Facebook', 'Plain', 'Instagram']);
+  await page.click('.add'); await page.fill('#link-url', 'javascript:alert(1)'); await page.click('#link-form .go');
+  assert.ok(await page.isVisible('#link-problem')); await page.click('#link-cancel');
+
+  // Settings and calendars.
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const links = page.getByLabel('Private iCal link');
+  await links.nth(0).fill('https://example.com/x.ics'); await links.nth(0).blur();
+  await page.getByText('That isn’t a Google iCal link').waitFor();
+  await links.nth(0).fill('https://calendar.google.com/calendar/ical/a/private-1/basic.ics'); await links.nth(0).blur();
+  await links.nth(1).fill('https://calendar.google.com/calendar/ical/b/private-1/basic.ics'); await links.nth(1).blur();
+  await page.waitForTimeout(200); await shot('3-settings');
+  await page.click('.back');
+  await wait(async () => (await page.locator('.ev').count()) === 4, 'events');
+  assert.deepEqual(await text('.ev b'), ['Dinner with friends', 'Dentist', 'Day off <b>x</b>', 'Brunch']);
+  assert.deepEqual(await text('.ev span'), ['6:30 PM', '10:00 AM', 'All day', '11:00 AM']);
+  await page.waitForTimeout(400); await shot('4-light');
+  await page.click('[data-theme-pick=dark]'); await page.reload(); await page.locator('.ev').first().waitFor(); await page.locator('.tile img').first().waitFor(); await page.waitForTimeout(400); await shot('5-dark');
+  await page.click('[data-theme-pick=auto]');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+  await page.emulateMedia({ colorScheme: 'dark' }); await wait(async () => (await page.getAttribute('html', 'data-theme')) === 'dark', 'follows Windows'); await page.emulateMedia({ colorScheme: 'light' });
+
+  // Google unreachable: keep the last events and say so.
+  calendarDown = true;
+  await page.evaluate(async () => { const { events } = await chrome.storage.local.get('events'); for (const k in events) events[k].at = 1; await chrome.storage.local.set({ events }); });
+  await page.reload(); await page.getByText('couldn’t update').waitFor();
+  assert.equal(await page.locator('.ev').count(), 4);
+
+  await page.setViewportSize({ width: 700, height: 1000 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a narrow window');
+  await page.fill('[name=q]', 'teal paint'); await page.keyboard.press('Enter'); await page.waitForURL(/google\.com\/search\?q=teal\+paint/);
+  assert.deepEqual(errors.filter((e) => !/ERR_FAILED/.test(e)), []);
+  await context.close(); fs.rmSync(profile, { recursive: true });
+  console.log('browser checks passed');
+})().catch((e) => { console.error(e); process.exit(1); });
