@@ -5,7 +5,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const shots = process.argv[2];
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const flat = (n) => day(n).replaceAll('-', '');
-const FILE = `- [x] water office fern 🔁 every week 📅 ${day(-9)}\n- [ ] water office fern 🔁 every week 📅 ${day(-1)}\n- [ ] return library books 📅 ${day(10)}\n- [x] buy lightbulbs\n- [ ] Email Alex about paint 📅 ${day(8)}\n- [ ] Water the plants 📅 ${day(0)}\n- [ ] look up trains in [[France]]\n`;
+const FILE = `- [x] water office fern 🔁 every week 📅 ${day(-9)}\n- [ ] water office fern 🔁 every week 📅 ${day(-1)}\n- [ ] return library books 📅 ${day(10)}\n- [x] buy lightbulbs\n- [ ] Email Alex about paint 📅 ${day(8)}\n- [ ] Water the plants #home 📅 ${day(0)}\n- [ ] look up trains in [[France]]\n`;
 const ev = (i, s, a, b) => `BEGIN:VEVENT\r\nUID:${i}\r\nSUMMARY:${s}\r\nDTSTART${a}\r\nDTEND${b}\r\nEND:VEVENT\r\n`;
 const cal = (body) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${body}END:VCALENDAR\r\n`;
 const A = cal(ev(1, 'Dentist', `:${flat(1)}T100000`, `:${flat(1)}T110000`) + ev(2, 'Day off <b>x</b>', `;VALUE=DATE:${flat(4)}`, `;VALUE=DATE:${flat(5)}`));
@@ -21,6 +21,8 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await context.route(/^https?:/, (route) => {
     const url = route.request().url();
     if (url.includes('/ical/')) return calendarDown ? route.abort() : route.fulfill({ contentType: 'text/calendar', headers: { 'access-control-allow-origin': '*' }, body: url.includes('/a/') ? A : B });
+    if (url.includes('api.iconify.design/search')) return route.fulfill({ json: { icons: ['mdi:instagram', 'logos:instagram-icon'], collections: { mdi: { palette: false }, logos: { palette: true } } }, headers: { 'access-control-allow-origin': '*' } });
+    if (url.includes('api.iconify.design/')) return route.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="${url.includes('logos') ? '#e1306c' : 'currentColor'}"/></svg>` });
     if (url.includes('google.com/search')) return route.fulfill({ contentType: 'text/html', body: 'results' });
     if (url.includes('apple-touch-icon') && !url.includes('noicon')) return route.fulfill({ contentType: 'image/png', body: png });
     return route.fulfill({ status: 404, body: '' });
@@ -50,14 +52,18 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await page.getByRole('button', { name: 'Choose file' }).click();
   await wait(async () => (await text('#todo-now .t')).length === 3, 'to-dos');
   assert.deepEqual(await text('#todo-now .t'), ['water office fern', 'Water the plants', 'look up trains in France']);
-  assert.match((await text('#todo-now .when'))[0], /^Overdue/);
+  assert.equal(await page.locator('#todo-now .when').count(), 0);
 
   // Check off, undo, repeat, add.
   await page.getByLabel('Water the plants').click();
   await wait(async () => (await disk()).includes('- [x] Water the plants'), 'check saved');
   assert.equal(await disk(), FILE.replace('- [ ] Water', '- [x] Water'));
-  await page.getByLabel('Water the plants').click();
+  await wait(async () => (await text('#todo-now .t')).length === 2, 'finished to-do hidden');
+  await shot('6-undo');
+  await page.getByRole('button', { name: 'Undo' }).click();
   await wait(async () => (await disk()) === FILE, 'undo saved');
+  await page.getByLabel('Water the plants').waitFor();
+  assert.ok(await page.locator('#todo-undo').isHidden());
   await page.getByLabel('water office fern').click();
   await wait(async () => (await disk()).includes(`- [ ] water office fern 🔁 every week 📅 ${day(6)}\n- [x] water office fern 🔁 every week 📅 ${day(-1)}`), 'repeat saved');
   await page.fill('#todo-new', 'Call mom'); await page.keyboard.press('Enter');
@@ -71,6 +77,7 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await page.click('#todo-more');
 
   // Links.
+  assert.equal(await page.locator('.add').evaluate((n) => getComputedStyle(n).opacity), '1');
   for (const [url, name] of [['instagram.com', ''], ['https://www.facebook.com/', ''], ['noicon.com', 'Plain'], ['spotify.com', '']]) {
     await page.click('.add'); await page.fill('#link-url', url); await page.fill('#link-name', name); await page.click('#link-form .go');
   }
@@ -79,10 +86,25 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   assert.deepEqual(await names(), ['Instagram', 'Facebook', 'Plain', 'Spotify']);
   await page.locator('.tile').nth(3).dragTo(page.locator('.tile').nth(0), { targetPosition: { x: 20, y: 60 } });
   await wait(async () => (await names())[0] === 'Spotify', 'drag');
-  await page.locator('.tile').nth(1).hover(); await page.getByLabel('Edit Instagram').click(); await shot('2-dialog');
+  await page.locator('.tile').nth(1).hover(); await page.getByLabel('Edit Instagram').click();
+  await wait(async () => (await page.locator('#icon-site .pick').count()) === 1, 'site icon');
+  await page.press('#icon-words', 'Enter');
+  await wait(async () => (await page.locator('#icon-found .pick').count()) === 2, 'icon search');
+  assert.ok(await page.locator('#link-dialog').isVisible());
+  await page.locator('#icon-found .pick').first().click();
+  await wait(async () => (await page.locator('#icon-found .pick').first().getAttribute('aria-pressed')) === 'true', 'icon picked');
+  assert.equal(await page.locator('#icon-found .pick').first().getAttribute('aria-label'), 'instagram icon');
+  await shot('2-dialog');
   await page.fill('#link-group', 'Social'); await page.click('#link-form .go');
   await page.locator('#links h2', { hasText: 'Social' }).waitFor();
   assert.deepEqual(await names(), ['Spotify', 'Facebook', 'Plain', 'Instagram']);
+  const own = page.locator('.tile', { has: page.getByLabel('Instagram', { exact: true }) }).locator('img');
+  assert.match(await own.getAttribute('src'), /^data:image\/svg/);
+  await page.mouse.move(5, 5);
+  assert.equal(await page.locator('.add').evaluate((n) => getComputedStyle(n).opacity), '0');
+  await context.route('https://www.facebook.com/', (r) => r.fulfill({ contentType: 'text/html', body: 'fb' }));
+  const [tab] = await Promise.all([context.waitForEvent('page'), page.getByLabel('Facebook', { exact: true }).click()]);
+  await tab.waitForURL('https://www.facebook.com/'); assert.equal(await tab.evaluate(() => document.visibilityState), 'visible'); await tab.close();
   await page.click('.add'); await page.fill('#link-url', 'javascript:alert(1)'); await page.click('#link-form .go');
   assert.ok(await page.isVisible('#link-problem')); await page.click('#link-cancel');
 
@@ -112,7 +134,7 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
 
   await page.setViewportSize({ width: 700, height: 1000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a narrow window');
-  await page.fill('[name=q]', 'teal paint'); await page.keyboard.press('Enter'); await page.waitForURL(/google\.com\/search\?q=teal\+paint/);
+  await page.fill('[name=q]', 'teal paint'); const [results] = await Promise.all([context.waitForEvent('page'), page.keyboard.press('Enter')]); await results.waitForURL(/google\.com\/search\?q=teal\+paint/); assert.match(page.url(), /newtab/);
   assert.deepEqual(errors.filter((e) => !/ERR_FAILED/.test(e)), []);
   await context.close(); fs.rmSync(profile, { recursive: true });
   console.log('browser checks passed');

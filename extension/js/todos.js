@@ -1,22 +1,16 @@
-import { dayOf, dateOf, daysBetween } from './dates.js';
+import { dateOf, dayOf, daysBetween } from './dates.js';
 import { $, el } from './dom.js';
 import { chooseFile, connection, read, reconnect, update } from './file.js';
-import { load, save } from './store.js';
 import { addTask, checkOff, parseTasks, sortTasks, uncheck } from './tasks.js';
 
 let handle = null;
 let shown = ''; // what is on screen, to skip needless redraws
 let showLater = false;
 let busy = false;
+let last = null; // the to-do just checked off, for Undo
+let hideUndo = 0;
 
 const today = () => dayOf(new Date());
-
-/** Lines checked off here today, with what is needed to undo each one. */
-async function finishedToday() {
-  const saved = await load('finished', null);
-  return saved?.day === today() ? saved.records : [];
-}
-const saveFinished = (records) => save('finished', { day: today(), records });
 
 function say(message) {
   $('#todo-note').textContent = message;
@@ -24,23 +18,29 @@ function say(message) {
 }
 
 function when(task) {
-  if (!task.date) return 'No date';
   const now = today();
-  if (task.date === now) return 'Today';
   const date = dateOf(task.date);
   const sameYear = date.getFullYear() === new Date().getFullYear();
   const near = daysBetween(now, task.date) > 0 && daysBetween(now, task.date) < 300;
   const text = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: sameYear || near ? undefined : 'numeric' });
-  if (!task.done && task.date < now) return `Overdue, ${text}`;
-  return task.date > now && near ? `${date.toLocaleDateString('en-US', { weekday: 'short' })}, ${text}` : text;
+  return near ? `${date.toLocaleDateString('en-US', { weekday: 'short' })}, ${text}` : text;
 }
 
-function row(task) {
-  const late = !task.done && task.date && task.date < today();
+/** Only later to-dos show their date. */
+function row(task, dated = false) {
   return el('li', {}, el('label', { class: 'task' },
-    el('input', { type: 'checkbox', checked: task.done, onchange: (event) => toggle(task, event.target) }),
+    el('input', { type: 'checkbox', onchange: (event) => finish(task, event.target) }),
     el('span', { class: 't' }, task.text),
-    el('span', { class: late ? 'when late' : 'when' }, when(task))));
+    dated ? el('span', { class: 'when' }, when(task)) : null));
+}
+
+function offerUndo(done) {
+  clearTimeout(hideUndo);
+  last = done;
+  $('#todo-undo').hidden = !done;
+  if (!done) return;
+  $('#todo-undo span').textContent = `Done: ${done.text}`;
+  hideUndo = setTimeout(() => offerUndo(null), 15000);
 }
 
 function explain(error) {
@@ -68,21 +68,23 @@ async function change(work) {
   return !problem;
 }
 
-async function toggle(task, box) {
+async function finish(task, box) {
   if (busy) {
-    box.checked = !box.checked;
+    box.checked = false;
     return;
   }
   await change(async () => {
-    const records = await finishedToday();
-    if (task.done) {
-      const record = records.find((r) => r.raw === task.raw);
-      await update(handle, (text) => ({ text: uncheck(text, task, record) }));
-      await saveFinished(records.filter((r) => r !== record));
-    } else {
-      const { record } = await update(handle, (text) => checkOff(text, task, today()));
-      await saveFinished([...records, record]);
-    }
+    const { record } = await update(handle, (text) => checkOff(text, task, today()));
+    offerUndo({ text: task.text, record });
+  });
+}
+
+async function undo() {
+  if (!last || busy) return;
+  const { record } = last;
+  await change(async () => {
+    await update(handle, (text) => ({ text: uncheck(text, record) }));
+    offerUndo(null);
   });
 }
 
@@ -123,11 +125,10 @@ export async function refresh(force = false) {
     const mark = `${stamp}/${today()}`;
     if (!force && mark === shown) return;
     const focused = document.activeElement?.closest?.('#todo-main li') ? document.activeElement.nextSibling.textContent : null;
-    const { now, later } = sortTasks(parseTasks(text), today(), new Set((await finishedToday()).map((r) => r.raw)));
-    const left = now.filter((t) => !t.done).length;
-    $('#todo-left').textContent = left ? `${left} left` : now.length ? 'All done' : '';
-    $('#todo-now').replaceChildren(...(now.length ? now.map(row) : [el('li', { class: 'empty' }, 'Nothing to do today.')]));
-    $('#todo-later').replaceChildren(...later.map(row));
+    const { now, later } = sortTasks(parseTasks(text), today());
+    $('#todo-left').textContent = now.length ? `${now.length} left` : '';
+    $('#todo-now').replaceChildren(...(now.length ? now.map((task) => row(task)) : [el('li', { class: 'empty' }, 'Nothing to do today.')]));
+    $('#todo-later').replaceChildren(...later.map((task) => row(task, true)));
     $('#todo-more').hidden = !later.length;
     drawMore(later.length);
     if (focused) [...document.querySelectorAll('#todo-main .t')].find((t) => t.textContent === focused)?.previousSibling.focus();
@@ -152,6 +153,7 @@ export function startTodos() {
     showLater = !showLater;
     drawMore($('#todo-later').children.length);
   });
+  $('#todo-undo button').addEventListener('click', undo);
   $('#todo-add').addEventListener('submit', async (event) => {
     event.preventDefault();
     const words = $('#todo-new').value;

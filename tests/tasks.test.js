@@ -33,10 +33,10 @@ test('ignores code blocks, properties, cancelled and empty items', () => {
   assert.deepEqual(parseTasks(text).map((t) => t.text), ['yes a|b', 'half']);
 });
 
-test('sorts overdue, today, undated, finished, later', () => {
-  const text = '- [ ] none\n- [ ] later 📅 2027-01-01\n- [x] old\n- [ ] today 📅 2026-12-28\n- [ ] late 📅 2026-12-20\n- [x] fin ✅ 2026-12-28\n- [x] here';
-  const { now, later } = sortTasks(parseTasks(text), T, new Set(['- [x] here']));
-  assert.deepEqual(now.map((t) => t.text), ['late', 'today', 'none', 'fin', 'here']);
+test('sorts overdue, today, undated, later, and leaves out finished', () => {
+  const text = '- [ ] none\n- [ ] later 📅 2027-01-01\n- [x] old\n- [ ] today 📅 2026-12-28\n- [ ] late 📅 2026-12-20\n- [x] fin 📅 2026-12-28 ✅ 2026-12-28';
+  const { now, later } = sortTasks(parseTasks(text), T);
+  assert.deepEqual(now.map((t) => t.text), ['late', 'today', 'none']);
   assert.deepEqual(later.map((t) => t.text), ['later']);
 });
 
@@ -45,7 +45,7 @@ test('checking off changes one line and can be undone', () => {
     const task = line(file, 'Alex');
     const { text, record } = checkOff(file, task, T);
     assert.equal(text, file.replace('- [ ] Email', '- [x] Email'));
-    assert.equal(uncheck(text, line(text, 'Alex'), record), file);
+    assert.equal(uncheck(text, record), file);
   }
 });
 
@@ -55,7 +55,7 @@ test('a repeating to-do gets its next copy above, and undo removes it', () => {
       const file = `- [ ] a${eol}- [ ] water office fern 🔁 every week 📅 2026-12-27${end}`;
       const { text, record } = checkOff(file, line(file, 'fern'), T);
       assert.equal(text, `- [ ] a${eol}- [ ] water office fern 🔁 every week 📅 2027-01-03${eol}- [x] water office fern 🔁 every week 📅 2026-12-27${end}`);
-      assert.equal(uncheck(text, parseTasks(text).find((t) => t.done), record), file);
+      assert.equal(uncheck(text, record), file);
     }
   }
 });
@@ -70,8 +70,19 @@ test('adds a finish date only when the file uses them', () => {
   const file = '- [x] a ✅ 2026-12-01\n- [ ] b ^id';
   const { text, record } = checkOff(file, line(file, ' b'), T);
   assert.equal(text, '- [x] a ✅ 2026-12-01\n- [x] b ✅ 2026-12-28 ^id');
-  assert.equal(uncheck(text, line(text, ' b'), record), file);
-  assert.equal(uncheck(text, line(text, ' b')), file);
+  assert.equal(uncheck(text, record), file);
+});
+
+test('hides tags but keeps other # text', () => {
+  const text = '- [ ] #chores wash car #home/garage 📅 2026-12-28 #q1\n- [ ] fix issue #42 in C#\n- [ ] #errand\n- [ ] see [[Note#Part|it]] #🏠';
+  assert.deepEqual(parseTasks(text).map((t) => t.text), ['wash car', 'fix issue #42 in C#', '#errand', 'see it']);
+  assert.match(checkOff(text, parseTasks(text)[0], T).text, /^- \[x\] #chores wash car #home\/garage 📅 2026-12-28 #q1\n/);
+});
+
+test('undo picks the right line when two look the same', () => {
+  const file = '- [x] water\n- [ ] a\n- [ ] water\n';
+  const { text, record } = checkOff(file, parseTasks(file)[2], T);
+  assert.equal(uncheck(text, record), file);
 });
 
 test('repeat rules', () => {

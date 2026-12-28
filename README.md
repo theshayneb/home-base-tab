@@ -19,14 +19,15 @@ Don't click **Remove**: that also deletes your saved links and calendars.
 
 ## How to-dos work
 
-- Shows overdue, today's and undated to-dos. Later dates are behind a link.
+- Shows unfinished to-dos that are overdue, due today or undated. Later dates are behind a link.
+- `#tags` are hidden here but stay in your file.
 - Checking one off changes only that line. A `✅` date is added only if the file already uses them.
 - Repeating to-dos (`🔁`) get their next copy just above, as the Obsidian Tasks plugin does.
 - New to-dos go at the bottom with today's date (`📅`).
 
 ## Privacy
 
-Links, settings and calendar addresses stay on this computer. To find icons, Home Base asks each linked site, and sends the site's address to Google's icon service.
+Links, settings and calendar addresses stay on this computer. To find icons, Home Base asks each linked site, and sends the site's address to Google's icon service. Searching for an icon sends only the search words to [Iconify](https://iconify.design).
 
 ## Development
 

@@ -36,7 +36,6 @@ async function draw() {
   const first = today();
 
   $('#week-connect').hidden = calendars.length > 0;
-  $('#week-key').replaceChildren(...calendars.map((c) => el('span', {}, swatch(c.color), c.name)));
 
   const all = calendars.flatMap((c) => (cache[c.id]?.url === c.url ? cache[c.id].events : []).map((e) => ({ ...e, color: c.color, calendar: c.name })));
   const waiting = calendars.some((c) => cache[c.id]?.url !== c.url || cache[c.id].day < addDays(first, -1));
@@ -61,12 +60,6 @@ async function draw() {
     const at = cache[c.id].at;
     return `${c.name}: couldn’t update. ${at ? `Showing events from ${dayOf(new Date(at)) === first ? timeText(at) : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.` : 'Home Base will keep trying.'}`;
   }).join(' ');
-}
-
-function swatch(color) {
-  const mark = el('i');
-  mark.style.background = color;
-  return mark;
 }
 
 async function fetchAll() {

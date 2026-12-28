@@ -21,6 +21,9 @@ const OTHER_FIELDS = [
   /[🔺⏫🔼🔽⏬]\uFE0F?/gu,
 ];
 
+// Letters, digits, emoji, _ - and /, with at least one that isn't a digit, as in Obsidian.
+const TAG = /(^|\s)#(?!\d+(?:\s|$))[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\uFE0F\u200D_/-]+/gu;
+
 const eolOf = (text) => (text.includes('\r\n') ? '\r\n' : '\n');
 
 function day(pattern, body) {
@@ -28,10 +31,12 @@ function day(pattern, body) {
   return found && isRealDay(found) ? found : null;
 }
 
-/** What a person should read: no dates, markers or link brackets. */
+/** What a person should read: no dates, tags, markers or link brackets. */
 function plain(body) {
   let text = body.replace(BLOCK_ID, '').replace(ANY_DATE, '');
   for (const field of OTHER_FIELDS) text = text.replace(field, '');
+  // A to-do that is nothing but tags keeps them, so it still shows.
+  text = text.replace(TAG, '$1').trim() || text;
   return text
     .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
@@ -71,27 +76,21 @@ export function parseTasks(text) {
       text: label,
       done: /x/i.test(match[2]),
       date: day(DUE, body) ?? day(SCHEDULED, body),
-      doneOn: day(DONE, body),
-      repeats: REPEAT.test(body),
     });
   }
   return tasks;
 }
 
-/**
- * Splits tasks into what shows now and what is tucked away.
- * `finished` holds the raw lines checked off here today, so they stay visible until tomorrow.
- */
-export function sortTasks(tasks, today, finished = new Set()) {
+/** Splits unfinished tasks into what shows now and what is tucked away. */
+export function sortTasks(tasks, today) {
   const now = [];
   const later = [];
   for (const task of tasks) {
-    if (task.done) {
-      if (task.doneOn === today || finished.has(task.raw) || (!task.doneOn && task.date === today)) now.push(task);
-    } else if (task.date && task.date > today) later.push(task);
+    if (task.done) continue;
+    if (task.date && task.date > today) later.push(task);
     else now.push(task);
   }
-  const rank = (t) => (t.done ? 2 : t.date ? 0 : 1);
+  const rank = (t) => (t.date ? 0 : 1);
   now.sort((a, b) => rank(a) - rank(b) || (a.date ?? '').localeCompare(b.date ?? '') || a.index - b.index);
   later.sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
   return { now, later };
@@ -149,7 +148,11 @@ function edit(text, index, raw, change) {
   // Split on \n only, so each line keeps its own \r and nothing else in the file moves.
   const lines = text.split('\n');
   const clean = (line) => line?.replace(/\r$/, '');
-  const at = clean(lines[index]) === raw ? index : lines.findIndex((line) => clean(line) === raw);
+  // If lines moved, use the nearest exact match.
+  let at = -1;
+  lines.forEach((line, i) => {
+    if (clean(line) === raw && (at < 0 || Math.abs(i - index) < Math.abs(at - index))) at = i;
+  });
   if (at < 0) throw new Error('changed');
   change(lines, at, lines[at].endsWith('\r') ? '\r' : '');
   return lines.join('\n');
@@ -165,23 +168,23 @@ export function checkOff(text, { index, raw }, today) {
     const id = line.match(BLOCK_ID)?.[0] ?? '';
     line = `${line.slice(0, line.length - id.length).trimEnd()} ✅ ${today}${id}`;
   }
+  let place = index;
   const result = edit(text, index, raw, (lines, at) => {
     const cr = lines[at].endsWith('\r') ? '\r' : '';
     // The next one goes just above, where the Tasks plugin puts it.
     // It always has a line after it, so it needs the file's own line ending.
     const inserted = next === null ? [] : [next + (eolOf(text) === '\r\n' ? '\r' : '')];
     lines.splice(at, 1, ...inserted, line + cr);
+    place = at + inserted.length;
   });
-  return { text: result, record: { raw: line, original: raw, next } };
+  return { text: result, record: { index: place, raw: line, original: raw, next } };
 }
 
 /** Unchecks a task, removing the repeat that checking it added if that is still untouched. */
-export function uncheck(text, { index, raw }, record) {
-  const match = raw.match(TASK);
-  const line = record?.original ?? `${match[1]}[ ]${match[3]}${match[4].replace(DONE, '')}`;
+export function uncheck(text, { index, raw, original, next }) {
   return edit(text, index, raw, (lines, at, cr) => {
-    lines[at] = line + cr;
-    if (record?.next && lines[at - 1]?.replace(/\r$/, '') === record.next) lines.splice(at - 1, 1);
+    lines[at] = original + cr;
+    if (next && lines[at - 1]?.replace(/\r$/, '') === next) lines.splice(at - 1, 1);
   });
 }
 

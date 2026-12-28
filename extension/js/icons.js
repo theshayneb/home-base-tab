@@ -1,4 +1,4 @@
-// Finds a good picture for a website: its own app icon first, then Google's icon service.
+// Finds pictures for a link: from the website itself, or by searching the Iconify library.
 const GOOD = 96;
 
 function measure(src) {
@@ -16,13 +16,37 @@ function measure(src) {
   });
 }
 
-export async function findIcon(address) {
+/** Every usable icon for a website, best first. */
+export async function siteIcons(address) {
   const { origin } = new URL(address);
   const service = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&size=256&url=${encodeURIComponent(origin)}`;
   const found = await Promise.all([`${origin}/apple-touch-icon.png`, service, `${origin}/favicon.ico`].map(measure));
-  const best = found.find((f) => f.size >= GOOD) ?? found.sort((a, b) => b.size - a.size)[0];
   // 16px is the service's "no icon" globe, or too small to look right on a tile.
-  return best.size > 16 ? best.src : '';
+  const usable = found.filter((f) => f.size > 16);
+  const good = usable.filter((f) => f.size >= GOOD);
+  const small = usable.filter((f) => f.size < GOOD).sort((a, b) => b.size - a.size);
+  return [...good, ...small].map((f) => f.src);
+}
+
+/** Searches Iconify. Full-color icons come first. Only the search words are sent. */
+export async function searchIcons(words, count = 18) {
+  const reply = await fetch(`https://api.iconify.design/search?limit=96&query=${encodeURIComponent(words)}`, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+  if (!reply.ok) throw new Error(`Icon search answered ${reply.status}`);
+  const { icons, collections = {} } = await reply.json();
+  const plain = (name) => (collections[name.split(':')[0]]?.palette ? 0 : 1);
+  return icons
+    .filter((name) => /^[a-z0-9-]+:[a-z0-9-]+$/.test(name))
+    .sort((a, b) => plain(a) - plain(b))
+    .slice(0, count)
+    .map((name) => ({ name: name.split(':')[1].replaceAll('-', ' '), src: `https://api.iconify.design/${name.replace(':', '/')}.svg?height=256` }));
+}
+
+/** Copies a found icon, so the link keeps it without asking for it again. */
+export async function keepIcon(src) {
+  const reply = await fetch(src, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+  const text = await reply.text();
+  if (!reply.ok || !text.startsWith('<svg')) throw new Error('No icon came back');
+  return `data:image/svg+xml,${encodeURIComponent(text)}`;
 }
 
 /** Shrinks a chosen picture so it can be kept with the link. */

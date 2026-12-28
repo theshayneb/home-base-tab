@@ -23,7 +23,7 @@
 </header>
 <div class="columns">
 <main>
-<form class="card search" action="https://www.google.com/search" role="search"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input name="q" aria-label="Search Google" placeholder="Search Google" autocomplete="off" required><button type="submit">Search</button></form>
+<form class="card search" action="https://www.google.com/search" target="_blank" rel="noopener" role="search"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input name="q" aria-label="Search Google" placeholder="Search Google" autocomplete="off" required><button type="submit">Search</button></form>
 <div id="links"></div>
 </main>
 <aside>
@@ -33,13 +33,14 @@
 <div id="todo-connect" hidden><p></p><button type="button" class="go"></button></div>
 <div id="todo-main" hidden>
 <ul id="todo-now"></ul>
+<div id="todo-undo" role="status" hidden><span></span><button type="button">Undo</button></div>
 <form id="todo-add"><input id="todo-new" class="field" aria-label="New to-do for today" placeholder="Add a to-do for today" autocomplete="off"><button type="submit" class="go">Add</button></form>
 <button type="button" class="plain" id="todo-more" aria-controls="todo-later"></button>
 <ul id="todo-later" hidden></ul>
 </div>
 </section>
 <section class="card" aria-labelledby="week-h">
-<div class="top"><h2 id="week-h">Next 7 days</h2><div id="week-key"></div></div>
+<div class="top"><h2 id="week-h">Next 7 days</h2></div>
 <p class="note" id="week-note" role="status" hidden></p>
 <div id="week-connect" hidden><p>Add your Google Calendar links to see the week ahead.</p><a class="go" href="settings.html#calendars">Add calendars</a></div>
 <div id="week-days"></div>
@@ -51,11 +52,13 @@
 <form id="link-form" novalidate>
 <h2 id="link-title"></h2>
 <label>Web address<input id="link-url" class="field" inputmode="url" autocomplete="off" placeholder="instagram.com"></label>
-<label>Name<input id="link-name" class="field" autocomplete="off" placeholder="Filled in for you if left blank"></label>
-<label>Group (optional)<input id="link-group" class="field" list="group-names" autocomplete="off" placeholder="Everyday"></label>
+<div class="pair"><label>Name<input id="link-name" class="field" autocomplete="off" placeholder="Filled in for you if left blank"></label>
+<label>Group (optional)<input id="link-group" class="field" list="group-names" autocomplete="off" placeholder="Everyday"></label></div>
 <datalist id="group-names"></datalist>
-<label>Your own picture (optional)<input id="link-picture" type="file" accept="image/*"></label>
-<button type="button" class="plain" id="link-auto">Go back to the site’s own icon</button>
+<div id="icon-row" role="group" aria-labelledby="icon-label"><h3 id="icon-label">Icon</h3><div class="picks" id="icon-site"></div></div>
+<div><label for="icon-words">Search for another icon</label><div class="find"><input id="icon-words" class="field" autocomplete="off"><button type="button" class="line" id="icon-go">Search</button></div>
+<p id="icon-status" role="status"></p><div class="picks" id="icon-found"></div></div>
+<label>Or use a picture from your computer<input id="link-picture" type="file" accept="image/*"></label>
 <div id="link-tools"><button type="button" class="line" id="link-earlier">Move earlier</button><button type="button" class="line" id="link-later">Move later</button><button type="button" class="line danger" id="link-remove">Remove link</button></div>
 <p class="note" id="link-problem" role="alert" hidden></p>
 <div class="end"><button type="button" class="line" id="link-cancel">Cancel</button><button type="submit" class="go">Save link</button></div>
