@@ -21,7 +21,7 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await context.route(/^https?:/, (route) => {
     const url = route.request().url();
     if (url.includes('/ical/')) return calendarDown ? route.abort() : route.fulfill({ contentType: 'text/calendar', headers: { 'access-control-allow-origin': '*' }, body: url.includes('/a/') ? A : B });
-    if (url.includes('api.iconify.design/search')) return route.fulfill({ json: { icons: ['mdi:instagram', 'logos:instagram-icon'], collections: { mdi: { palette: false }, logos: { palette: true } } }, headers: { 'access-control-allow-origin': '*' } });
+    if (url.includes('api.iconify.design/search')) return route.fulfill({ json: { icons: url.includes('prefixes=logos') ? ['logos:instagram-icon'] : url.includes('prefixes=') ? [] : ['mdi:instagram', 'logos:instagram-icon'] }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('api.iconify.design/')) return route.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="${url.includes('logos') ? '#e1306c' : 'currentColor'}"/></svg>` });
     if (url.includes('google.com/search')) return route.fulfill({ contentType: 'text/html', body: 'results' });
     if (url.includes('apple-touch-icon') && !url.includes('noicon')) return route.fulfill({ contentType: 'image/png', body: png });

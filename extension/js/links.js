@@ -1,5 +1,5 @@
 import { $, el, icon } from './dom.js';
-import { keepIcon, nameFor, pictureToIcon, searchIcons, siteIcons, webAddress } from './icons.js';
+import { nameFor, pictureToIcon, searchIcons, siteIcons, webAddress } from './icons.js';
 import { load, save } from './store.js';
 
 let links = [];
@@ -109,18 +109,10 @@ function option(src, label, pick, chosen = false) {
   const button = el('button', { type: 'button', class: 'pick', 'aria-label': label, title: label, 'aria-pressed': String(chosen) },
     el('img', { src, alt: '', referrerPolicy: 'no-referrer' }));
   button.firstChild.addEventListener('error', () => button.remove());
-  button.addEventListener('click', async () => {
-    const now = round;
-    try {
-      const picked = await pick();
-      if (now !== round) return;
-      choice = picked;
-      press(button);
-      problem('');
-    } catch (error) {
-      console.warn(error);
-      if (now === round) problem('That icon didn’t load. Try another one.');
-    }
+  button.addEventListener('click', () => {
+    choice = pick();
+    press(button);
+    problem('');
   });
   return button;
 }
@@ -156,7 +148,7 @@ async function search() {
   try {
     const found = await searchIcons(words);
     if (now !== round) return;
-    $('#icon-found').replaceChildren(...found.map(({ name, src }) => option(src, name, async () => ({ picture: await keepIcon(src) }))));
+    $('#icon-found').replaceChildren(...found.map(({ name, src }) => option(src, name, () => ({ picture: src }))));
     status.textContent = found.length ? '' : `No icons found for “${words}”. Try a shorter or more general word.`;
   } catch (error) {
     console.warn(error);

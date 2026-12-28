@@ -28,25 +28,60 @@ export async function siteIcons(address) {
   return [...good, ...small].map((f) => f.src);
 }
 
-/** Searches Iconify. Full-color icons come first. Only the search words are sent. */
-export async function searchIcons(words, count = 18) {
-  const reply = await fetch(`https://api.iconify.design/search?limit=96&query=${encodeURIComponent(words)}`, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+// Iconify's color sets. A plain search fills up with black icons before it gets to these.
+const SETS = [
+  { prefixes: 'logos,thesvg-color,selfhst,streamline-color', most: 26 },
+  { prefixes: 'flat-color-icons,fluent-color,fluent-emoji-flat,meteocons,twemoji', most: 14 },
+  { prefixes: '', most: 14 },
+];
+
+async function names(words, { prefixes, most }) {
+  const url = `https://api.iconify.design/search?limit=96&query=${encodeURIComponent(words)}${prefixes && `&prefixes=${prefixes}`}`;
+  const reply = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
   if (!reply.ok) throw new Error(`Icon search answered ${reply.status}`);
-  const { icons, collections = {} } = await reply.json();
-  const plain = (name) => (collections[name.split(':')[0]]?.palette ? 0 : 1);
+  const { icons } = await reply.json();
+  const wanted = words.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const exact = (name) => ([wanted, `${wanted}-icon`].includes(name.split(':')[1]) ? 0 : 1);
   return icons
     .filter((name) => /^[a-z0-9-]+:[a-z0-9-]+$/.test(name))
-    .sort((a, b) => plain(a) - plain(b))
-    .slice(0, count)
-    .map((name) => ({ name: name.split(':')[1].replaceAll('-', ' '), src: `https://api.iconify.design/${name.replace(':', '/')}.svg?height=256` }));
+    .sort((x, y) => exact(x) - exact(y))
+    .slice(0, most);
 }
 
-/** Copies a found icon, so the link keeps it without asking for it again. */
-export async function keepIcon(src) {
-  const reply = await fetch(src, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
-  const text = await reply.text();
-  if (!reply.ok || !text.startsWith('<svg')) throw new Error('No icon came back');
-  return `data:image/svg+xml,${encodeURIComponent(text)}`;
+/** Looks at the colors an icon is drawn with: 'color', 'plain' (black or gray) or 'white'. */
+export function tone(svg) {
+  const colors = [];
+  for (const [, hex] of svg.matchAll(/#([0-9a-f]{3,8})\b/gi)) {
+    const full = hex.length < 6 ? [...hex.slice(0, 3)].map((c) => c + c).join('') : hex;
+    colors.push([0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)));
+  }
+  for (const [, r, g, b] of svg.matchAll(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/gi)) colors.push([r, g, b].map(Number));
+  if (colors.some((c) => Math.max(...c) - Math.min(...c) > 30)) return 'color';
+  if (/(?:fill|stroke|stop-color)[=:]\s*"?(?!none|currentcolor|black|white|gr[ae]y|transparent|inherit|url)[a-z]{3,}/i.test(svg)) return 'color';
+  const dark = colors.some((c) => Math.min(...c) < 225) || /currentcolor|black|gr[ae]y/i.test(svg);
+  const white = colors.length > 0 || /(?:fill|stroke)[=:]\s*"?white/i.test(svg);
+  return white && !dark ? 'white' : 'plain';
+}
+
+/** Searches Iconify, color icons first. Only the search words are sent. */
+export async function searchIcons(words, count = 24) {
+  const lists = await Promise.allSettled(SETS.map((set) => names(words, set)));
+  if (lists.every((list) => list.status === 'rejected')) throw lists[0].reason;
+  const wanted = [...new Set(lists.flatMap((list) => list.value ?? []))];
+  const loaded = await Promise.allSettled(wanted.map(async (name) => {
+    const reply = await fetch(`https://api.iconify.design/${name.replace(':', '/')}.svg?height=256`, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+    const svg = await reply.text();
+    if (!reply.ok || !svg.startsWith('<svg') || svg.length > 300000) throw new Error('No icon came back');
+    return { name: name.split(':')[1].replaceAll('-', ' '), svg, tone: tone(svg) };
+  }));
+  const seen = new Set();
+  const found = loaded.flatMap((icon) => icon.value ?? [])
+    .filter((icon) => icon.tone !== 'white' && !seen.has(icon.svg) && seen.add(icon.svg)); // white would vanish on a tile
+  if (wanted.length && !loaded.some((icon) => icon.status === 'fulfilled')) throw new Error('No icons loaded');
+  // The picture itself is kept with the link, so it never has to be asked for again.
+  return [...found.filter((icon) => icon.tone === 'color'), ...found.filter((icon) => icon.tone === 'plain')]
+    .slice(0, count)
+    .map((icon) => ({ name: icon.name, src: `data:image/svg+xml,${encodeURIComponent(icon.svg)}` }));
 }
 
 /** Shrinks a chosen picture so it can be kept with the link. */
