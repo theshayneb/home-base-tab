@@ -1,3 +1,4 @@
+import { startBoxes } from './boxes.js';
 import { dayOf } from './dates.js';
 import { $ } from './dom.js';
 import { startLinks } from './links.js';
@@ -26,6 +27,7 @@ document.addEventListener('visibilitychange', () => {
   const now = new Date();
   $('#time').textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).split(/\s/)[0];
 });
+startBoxes();
 startLinks();
 startTodos();
 startWeek();

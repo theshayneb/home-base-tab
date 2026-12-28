@@ -27,24 +27,28 @@
 <div id="links"></div>
 </main>
 <aside>
+<div class="boxes">
 <section class="card" aria-labelledby="todo-h">
 <div class="top"><h2 id="todo-h">To-dos</h2><span class="when" id="todo-left"></span></div>
 <p class="note" id="todo-note" role="alert" hidden></p>
 <div id="todo-connect" hidden><p></p><button type="button" class="go"></button></div>
 <div id="todo-main" hidden>
+<div class="scroll" id="todo-lists">
 <ul id="todo-now"></ul>
+<ul id="todo-later" hidden></ul>
+</div>
 <div id="todo-undo" role="status" hidden><span></span><button type="button">Undo</button></div>
 <form id="todo-add"><input id="todo-new" class="field" aria-label="New to-do for today" placeholder="Add a to-do for today" autocomplete="off"><button type="submit" class="go">Add</button></form>
 <button type="button" class="plain" id="todo-more" aria-controls="todo-later"></button>
-<ul id="todo-later" hidden></ul>
 </div>
 </section>
-<section class="card" aria-labelledby="week-h">
+<section class="card" id="week" aria-labelledby="week-h">
 <div class="top"><h2 id="week-h">Next 7 days</h2></div>
 <p class="note" id="week-note" role="status" hidden></p>
 <div id="week-connect" hidden><p>Add your Google Calendar links to see the week ahead.</p><a class="go" href="settings.html#calendars">Add calendars</a></div>
-<div id="week-days"></div>
+<div class="scroll" id="week-days"></div>
 </section>
+</div>
 </aside>
 </div>
 </div>

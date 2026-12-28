@@ -134,6 +134,39 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await page.reload(); await page.getByText('couldn’t update').waitFor();
   assert.equal(await page.locator('.ev').count(), 4);
 
+  // Boxes end level with the last row of links, whatever they hold.
+  const level = async (count, many) => {
+    await page.evaluate(async ({ count, many }) => {
+      const at = new Date(); at.setHours(12, 0, 0, 0);
+      const list = Array.from({ length: count }, (_, i) => ({ id: `l${i}`, name: `Link ${i}`, url: `https://example.com/${i}`, group: '' }));
+      await chrome.storage.local.set({ links: list });
+      const h = await (await navigator.storage.getDirectory()).getFileHandle('Tasks & Chores.md');
+      const w = await h.createWritable(); await w.write(Array.from({ length: many }, (_, i) => `- [ ] Chore ${i}\n`).join('') + '- [ ] Much later 📅 2099-01-01\n'); await w.close();
+      const { events } = await chrome.storage.local.get('events');
+      for (const k in events) { events[k].at = 1; }
+      await chrome.storage.local.set({ events });
+    }, { count, many });
+    await page.reload(); await page.getByLabel(`Chore ${many - 1}`, { exact: true }).waitFor({ state: 'attached' }); await page.waitForTimeout(400);
+    return page.evaluate(() => {
+      const end = (n) => n.getBoundingClientRect().bottom;
+      const [todo, week] = document.querySelectorAll('.boxes>section');
+      const list = document.querySelector('#todo-lists');
+      const page = document.querySelector('.page');
+      return { off: Math.abs(end([...document.querySelectorAll('.tile')].at(-1)) - end(week)), form: end(document.querySelector('#todo-more')) <= end(todo), scrolls: list.scrollHeight > list.clientHeight, below: document.documentElement.scrollHeight - Math.max(innerHeight, Math.ceil(end(page) + scrollY)), gap: week.getBoundingClientRect().top - end(todo) };
+    });
+  };
+  for (const [count, many] of [[12, 30], [12, 1], [11, 30], [9, 2]]) {
+    const got = await level(count, many);
+    assert.ok(got.off < 1.5 && got.form && got.below <= 0 && Math.abs(got.gap - 18) < 1.5, `level ${count}/${many} ${JSON.stringify(got)}`);
+    assert.equal(got.scrolls, many === 30);
+    await shot(`7-level-${count}-${many}`);
+  }
+  await level(12, 30);
+  await page.hover('.tile:nth-child(10)'); await wait(async () => (await page.locator('.add').evaluate((n) => getComputedStyle(n).opacity)) === '1', 'add shows'); await shot('8-add');
+  await page.click('#todo-more'); assert.ok(await page.getByLabel('Much later').isVisible()); await page.click('#todo-more');
+  await page.fill('#todo-new', 'Newest'); await page.keyboard.press('Enter'); await page.getByLabel('Newest').waitFor(); await page.waitForTimeout(300);
+  assert.ok(await page.evaluate(() => { const box = document.querySelector('#todo-lists').getBoundingClientRect(); const last = document.querySelector('#todo-now li:last-child').getBoundingClientRect(); return last.bottom <= box.bottom + 1 && last.top >= box.top - 1; }), 'new to-do in view');
+
   await page.setViewportSize({ width: 700, height: 1000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a narrow window');
   await page.fill('[name=q]', 'teal paint'); const [results] = await Promise.all([context.waitForEvent('page'), page.keyboard.press('Enter')]); await results.waitForURL(/google\.com\/search\?q=teal\+paint/); assert.match(page.url(), /newtab/);

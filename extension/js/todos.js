@@ -152,13 +152,18 @@ export function startTodos() {
   $('#todo-more').addEventListener('click', () => {
     showLater = !showLater;
     drawMore($('#todo-later').children.length);
+    if (showLater) $('#todo-lists').scrollTop = $('#todo-later').offsetTop - $('#todo-now').offsetTop;
   });
   $('#todo-undo button').addEventListener('click', undo);
   $('#todo-add').addEventListener('submit', async (event) => {
     event.preventDefault();
     const words = $('#todo-new').value;
     if (!words.trim()) return;
-    if (await change(() => update(handle, (text) => ({ text: addTask(text, words, today()) })))) $('#todo-new').value = '';
+    if (await change(() => update(handle, (text) => ({ text: addTask(text, words, today()) })))) {
+      $('#todo-new').value = '';
+      const added = $('#todo-now li:last-child');
+      added?.scrollIntoView({ block: 'nearest' });
+    }
     $('#todo-new').focus();
   });
   chrome.storage.onChanged.addListener((changes) => {
