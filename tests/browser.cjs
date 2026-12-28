@@ -21,7 +21,7 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await context.route(/^https?:/, (route) => {
     const url = route.request().url();
     if (url.includes('/ical/')) return calendarDown ? route.abort() : route.fulfill({ contentType: 'text/calendar', headers: { 'access-control-allow-origin': '*' }, body: url.includes('/a/') ? A : B });
-    if (url.includes('api.iconify.design/search')) return route.fulfill({ json: { icons: url.includes('prefixes=logos') ? ['logos:instagram-icon'] : url.includes('prefixes=') ? [] : ['mdi:instagram', 'logos:instagram-icon'] }, headers: { 'access-control-allow-origin': '*' } });
+    if (url.includes('api.iconify.design/search')) return route.fulfill({ json: { icons: ['mdi:instagram'] }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('api.iconify.design/')) return route.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="${url.includes('logos') ? '#e1306c' : 'currentColor'}"/></svg>` });
     if (url.includes('google.com/search')) return route.fulfill({ contentType: 'text/html', body: 'results' });
     if (url.includes('apple-touch-icon') && !url.includes('noicon')) return route.fulfill({ contentType: 'image/png', body: png });
@@ -89,11 +89,13 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await page.locator('.tile').nth(1).hover(); await page.getByLabel('Edit Instagram').click();
   await wait(async () => (await page.locator('#icon-site .pick').count()) === 1, 'site icon');
   await page.press('#icon-words', 'Enter');
-  await wait(async () => (await page.locator('#icon-found .pick').count()) === 2, 'icon search');
+  await wait(async () => (await page.locator('#icon-found [aria-label=instagram]').count()) >= 2, 'icon search');
   assert.ok(await page.locator('#link-dialog').isVisible());
   await page.locator('#icon-found .pick').first().click();
   await wait(async () => (await page.locator('#icon-found .pick').first().getAttribute('aria-pressed')) === 'true', 'icon picked');
-  assert.equal(await page.locator('#icon-found .pick').first().getAttribute('aria-label'), 'instagram icon');
+  assert.equal(await page.locator('#icon-found .pick').first().getAttribute('aria-label'), 'instagram');
+  await page.fill('#icon-words', 'weather'); await page.click('#icon-go'); await page.locator('#icon-found [aria-label="partly cloudy day"]').waitFor();
+  await page.fill('#icon-words', 'Instagram'); await page.click('#icon-go'); await wait(async () => (await page.locator('#icon-found [aria-label="partly cloudy day"]').count()) === 0, 'new search'); await page.locator('#icon-found .pick').first().click();
   await shot('2-dialog');
   await page.fill('#link-group', 'Social'); await page.click('#link-form .go');
   await page.locator('#links h2', { hasText: 'Social' }).waitFor();

@@ -1,5 +1,5 @@
 import { $, el, icon } from './dom.js';
-import { nameFor, pictureToIcon, searchIcons, siteIcons, webAddress } from './icons.js';
+import { nameFor, pictureToIcon, searchIcons, searchPlainIcons, siteIcons, webAddress } from './icons.js';
 import { load, save } from './store.js';
 
 let links = [];
@@ -145,15 +145,18 @@ async function search() {
   const now = ++round;
   const status = $('#icon-status');
   status.textContent = 'Searching…';
-  try {
-    const found = await searchIcons(words);
-    if (now !== round) return;
-    $('#icon-found').replaceChildren(...found.map(({ name, src }) => option(src, name, () => ({ picture: src }))));
-    status.textContent = found.length ? '' : `No icons found for “${words}”. Try a shorter or more general word.`;
-  } catch (error) {
-    console.warn(error);
-    if (now === round) status.textContent = 'Icon search isn’t answering. Check your connection and try again.';
-  }
+  const tiles = (icons) => icons.map(({ name, src }) => option(src, name, () => ({ picture: src })));
+  const color = await searchIcons(words);
+  if (now !== round) return;
+  $('#icon-found').replaceChildren(...tiles(color));
+  if (color.length) status.textContent = '';
+  const plain = await searchPlainIcons(words).catch((error) => {
+    console.warn(error); // offline is fine: the color icons are already here
+    return [];
+  });
+  if (now !== round) return;
+  $('#icon-found').append(...tiles(plain));
+  if (!color.length) status.textContent = plain.length ? 'Only black icons match. Try another word for color ones.' : `No icons found for “${words}”. Try a shorter or more general word.`;
 }
 
 function problem(message) {

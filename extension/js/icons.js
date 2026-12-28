@@ -1,4 +1,4 @@
-// Finds pictures for a link: from the website itself, or by searching the Iconify library.
+// Finds pictures for a link: from the website itself, or from the icon library packed into Home Base.
 const GOOD = 96;
 
 function measure(src) {
@@ -28,26 +28,6 @@ export async function siteIcons(address) {
   return [...good, ...small].map((f) => f.src);
 }
 
-// Iconify's color sets. A plain search fills up with black icons before it gets to these.
-const SETS = [
-  { prefixes: 'logos,thesvg-color,selfhst,streamline-color', most: 26 },
-  { prefixes: 'flat-color-icons,fluent-color,fluent-emoji-flat,meteocons,twemoji', most: 14 },
-  { prefixes: '', most: 14 },
-];
-
-async function names(words, { prefixes, most }) {
-  const url = `https://api.iconify.design/search?limit=96&query=${encodeURIComponent(words)}${prefixes && `&prefixes=${prefixes}`}`;
-  const reply = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
-  if (!reply.ok) throw new Error(`Icon search answered ${reply.status}`);
-  const { icons } = await reply.json();
-  const wanted = words.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const exact = (name) => ([wanted, `${wanted}-icon`].includes(name.split(':')[1]) ? 0 : 1);
-  return icons
-    .filter((name) => /^[a-z0-9-]+:[a-z0-9-]+$/.test(name))
-    .sort((x, y) => exact(x) - exact(y))
-    .slice(0, most);
-}
-
 /** Looks at the colors an icon is drawn with: 'color', 'plain' (black or gray) or 'white'. */
 export function tone(svg) {
   const colors = [];
@@ -63,25 +43,95 @@ export function tone(svg) {
   return white && !dark ? 'white' : 'plain';
 }
 
-/** Searches Iconify, color icons first. Only the search words are sent. */
-export async function searchIcons(words, count = 24) {
-  const lists = await Promise.allSettled(SETS.map((set) => names(words, set)));
-  if (lists.every((list) => list.status === 'rejected')) throw lists[0].reason;
-  const wanted = [...new Set(lists.flatMap((list) => list.value ?? []))];
-  const loaded = await Promise.allSettled(wanted.map(async (name) => {
-    const reply = await fetch(`https://api.iconify.design/${name.replace(':', '/')}.svg?height=256`, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
-    const svg = await reply.text();
-    if (!reply.ok || !svg.startsWith('<svg') || svg.length > 300000) throw new Error('No icon came back');
-    return { name: name.split(':')[1].replaceAll('-', ' '), svg, tone: tone(svg) };
+const SETS = ['logos', 'thesvg-color', 'selfhst', 'meteocons', 'flat-color-icons', 'fluent-emoji-flat'];
+const BRANDS = new Set(['logos', 'thesvg-color', 'selfhst']);
+let library = null;
+
+/** Every packed icon, as { name, words, icon, brand }. Loaded on the first search. */
+function openLibrary() {
+  library ??= Promise.all(SETS.map(async (set) => {
+    const icons = await (await fetch(new URL(`../icons/library/${set}.json`, import.meta.url))).json();
+    return Object.entries(icons).map(([name, icon]) => ({ name, words: name.split('-'), icon, brand: BRANDS.has(set) }));
+  })).then((sets) => sets.flat());
+  library.catch(() => (library = null));
+  return library;
+}
+
+// Everyday words, and the pictures that suit them.
+const ALSO = {
+  weather: ['partly cloudy day', 'clear day', 'sun', 'sun behind cloud', 'cloud', 'rain', 'thunderstorms', 'snow', 'rainbow', 'umbrella'],
+  forecast: ['partly cloudy day', 'clear day', 'sun', 'rain'],
+  mail: ['envelope', 'gmail', 'outlook'], email: ['envelope', 'gmail', 'outlook'],
+  money: ['money bag', 'dollar', 'bank', 'credit card'], bank: ['bank', 'money bag', 'credit card'], budget: ['money bag', 'bar chart', 'coin'], finance: ['bank', 'money bag', 'bar chart'],
+  shopping: ['shopping cart', 'shopping bags', 'shop'], store: ['shop', 'shopping cart'],
+  movies: ['clapper board', 'popcorn', 'film', 'movie camera'], tv: ['television', 'clapper board', 'popcorn'], video: ['movie camera', 'television'],
+  music: ['musical note', 'headphone', 'radio'], photos: ['camera', 'framed picture', 'gallery'], news: ['newspaper', 'news'],
+  recipes: ['cooking', 'fork and knife', 'pot of food'], food: ['fork and knife', 'pizza', 'hamburger'],
+  travel: ['airplane', 'world map', 'luggage'], maps: ['world map', 'compass', 'round pushpin'], games: ['video game', 'joystick', 'game die'],
+  books: ['books', 'open book'], home: ['house', 'house with garden', 'home'], work: ['briefcase', 'laptop'], school: ['graduation cap', 'school', 'books'],
+  health: ['stethoscope', 'red heart', 'hospital'], fitness: ['running shoe', 'person lifting weights'], calendar: ['calendar', 'planner'],
+  crafts: ['scissors', 'artist palette', 'yarn', 'thread', 'sparkles'], craft: ['scissors', 'artist palette', 'yarn', 'thread', 'sparkles'], art: ['artist palette', 'paintbrush', 'framed picture'],
+  silhouette: ['scissors', 'artist palette', 'bust in silhouette'], pets: ['paw prints', 'dog face', 'cat face'], garden: ['potted plant', 'sunflower', 'seedling'],
+};
+
+const split = (text) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/** How well a name fits: 0 is perfect, null is no match. */
+function fit(entry, words) {
+  const name = words.join('-');
+  if (entry.name === name) return 0;
+  if (entry.name === `${name}-icon` || entry.name === `${name}-fill`) return 1;
+  if (words.every((word) => entry.words.includes(word))) return 2;
+  if (words.every((word) => entry.words.some((w) => w.startsWith(word)))) return 3;
+  const joined = words.join('');
+  if (joined.length >= 4 && entry.words.join('').includes(joined)) return 4;
+  return null;
+}
+
+/** Best matches in a list of { name, words }. */
+export function match(entries, text) {
+  const words = split(text);
+  if (!words.length) return [];
+  return entries
+    .map((entry, order) => ({ entry, order, score: fit(entry, words) }))
+    .filter((found) => found.score !== null)
+    .sort((a, b) => a.score - b.score || (a.score && a.entry.words.length - b.entry.words.length) || a.order - b.order)
+    .map((found) => found.entry);
+}
+
+const asPicture = (svg) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
+
+/** Finds color icons. Nothing leaves the computer. */
+export async function searchIcons(text, count = 30) {
+  const entries = await openLibrary();
+  const pictures = entries.filter((entry) => !entry.brand);
+  const suited = (phrase) => {
+    const found = match(pictures, phrase);
+    return (found.length ? found : match(entries, phrase)).slice(0, 2);
+  };
+  const also = split(text).flatMap((word) => (ALSO[word] ?? []).map(suited));
+  const direct = match(entries, text);
+  // Leave room for the everyday pictures when there are any.
+  const picked = [...direct.slice(0, also.length ? 10 : count), ...also.flat(), ...direct.slice(10)];
+  return [...new Set(picked)].slice(0, count).map(({ words, icon: [left, top, width, height, body] }) => ({
+    name: words.filter((word) => word !== 'fill').join(' '),
+    src: asPicture(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${Math.round((256 * width) / height)}" height="256" viewBox="${left} ${top} ${width} ${height}">${body}</svg>`),
   }));
-  const seen = new Set();
-  const found = loaded.flatMap((icon) => icon.value ?? [])
-    .filter((icon) => icon.tone !== 'white' && !seen.has(icon.svg) && seen.add(icon.svg)); // white would vanish on a tile
-  if (wanted.length && !loaded.some((icon) => icon.status === 'fulfilled')) throw new Error('No icons loaded');
-  // The picture itself is kept with the link, so it never has to be asked for again.
-  return [...found.filter((icon) => icon.tone === 'color'), ...found.filter((icon) => icon.tone === 'plain')]
-    .slice(0, count)
-    .map((icon) => ({ name: icon.name, src: `data:image/svg+xml,${encodeURIComponent(icon.svg)}` }));
+}
+
+/** A few black icons from Iconify, as extras. Only the search words are sent. */
+export async function searchPlainIcons(text, count = 12) {
+  const ask = { credentials: 'omit', signal: AbortSignal.timeout(10000) };
+  const reply = await fetch(`https://api.iconify.design/search?limit=32&query=${encodeURIComponent(text)}`, ask);
+  if (!reply.ok) throw new Error(`Icon search answered ${reply.status}`);
+  const names = (await reply.json()).icons.filter((name) => /^[a-z0-9-]+:[a-z0-9-]+$/.test(name)).slice(0, count);
+  const loaded = await Promise.allSettled(names.map(async (name) => {
+    const icon = await fetch(`https://api.iconify.design/${name.replace(':', '/')}.svg?height=256`, ask);
+    const svg = await icon.text();
+    if (!icon.ok || !svg.startsWith('<svg') || tone(svg) === 'white') throw new Error('No icon came back');
+    return { name: name.split(':')[1].replaceAll('-', ' '), src: asPicture(svg) };
+  }));
+  return loaded.flatMap((icon) => icon.value ?? []);
 }
 
 /** Shrinks a chosen picture so it can be kept with the link. */

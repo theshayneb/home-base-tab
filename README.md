@@ -27,10 +27,10 @@ Don't click **Remove**: that also deletes your saved links and calendars.
 
 ## Privacy
 
-Links, settings and calendar addresses stay on this computer. To find icons, Home Base asks each linked site, and sends the site's address to Google's icon service. Searching for an icon sends only the search words to [Iconify](https://iconify.design).
+Links, settings and calendar addresses stay on this computer. To find icons, Home Base asks each linked site, and sends the site's address to Google's icon service. The color icons in icon search are packed in. The black ones come from [Iconify](https://iconify.design), which receives only the search words.
 
 ## Development
 
 There is no build step. `npm test` checks the to-do and calendar logic. `node tests/browser.cjs` runs the extension in Chromium (needs Playwright).
 
-Includes [rrule](https://github.com/jkbrzt/rrule), [ical.js](https://github.com/kewisch/ical.js) and the [Figtree](https://github.com/erikdkennedy/figtree) font. Their licenses are beside the files.
+Includes [rrule](https://github.com/jkbrzt/rrule), [ical.js](https://github.com/kewisch/ical.js) and the [Figtree](https://github.com/erikdkennedy/figtree) font. Their licenses are beside the files. Icon library credits are in `extension/icons/library/CREDITS.md`.
