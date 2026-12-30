@@ -62,6 +62,18 @@ async function draw() {
   }).join(' ');
 }
 
+const download = (url) => fetch(url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(30000) });
+
+/** Leaving the page cuts a download off, which looks like a lost connection. If the page is still here a moment later, try once more. */
+async function downloadTwice(url) {
+  try {
+    return await download(url);
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    return download(url);
+  }
+}
+
 async function fetchAll() {
   const calendars = (await load('calendars', CALENDARS)).filter((c) => c.url);
   const old = await load('events', {});
@@ -70,11 +82,11 @@ async function fetchAll() {
     const before = old[c.id]?.url === c.url ? old[c.id] : { url: c.url, events: [], day: '', at: 0 };
     if (before.day === day && !before.failed && Date.now() - before.at < FRESH) return [c.id, before];
     try {
-      const reply = await fetch(c.url, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(30000) });
+      const reply = await downloadTwice(c.url);
       if (!reply.ok) return [c.id, { ...before, failed: reply.status < 500 && reply.status !== 429 ? 'address' : 'network' }];
       return [c.id, { url: c.url, events: await parse(await reply.text(), day), day, at: Date.now() }];
     } catch (error) {
-      console.warn(`${c.name} did not update`, error);
+      console.info(`${c.name} did not update`, error); // the page says so too
       return [c.id, { ...before, failed: 'network' }];
     }
   }));

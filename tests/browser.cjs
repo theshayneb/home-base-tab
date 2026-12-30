@@ -16,10 +16,11 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-'));
   const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 }, colorScheme: 'light', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
   const errors = [];
-  let calendarDown = false;
+  let calendarDown = false, calendarSlow = false;
   const png = fs.readFileSync(path.join(ext, 'icons/128.png'));
   await context.route(/^https?:/, (route) => {
     const url = route.request().url();
+    if (url.includes('/ical/') && calendarSlow) return; // never answers
     if (url.includes('/ical/')) return calendarDown ? route.abort() : route.fulfill({ contentType: 'text/calendar', headers: { 'access-control-allow-origin': '*' }, body: url.includes('/a/') ? A : B });
     if (url.includes('api.iconify.design/search')) return route.fulfill({ json: { icons: ['mdi:instagram'] }, headers: { 'access-control-allow-origin': '*' } });
     if (url.includes('api.iconify.design/')) return route.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="${url.includes('logos') ? '#e1306c' : 'currentColor'}"/></svg>` });
@@ -48,7 +49,7 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
     window.showOpenFilePicker = async () => [h];
     h.__proto__.requestPermission ??= async () => 'granted';
   }, FILE);
-  const disk = () => page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('Tasks & Chores.md')).getFile()).text());
+  const disk = () => page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('Tasks & Chores.md')).getFile()).text()).catch((e) => { if (/NotFoundError/.test(e.message)) return ''; throw e; });
   await page.getByRole('button', { name: 'Choose file' }).click();
   await wait(async () => (await text('#todo-now .t')).length === 3, 'to-dos');
   assert.deepEqual(await text('#todo-now .t'), ['water office fern', 'Water the plants', 'look up trains in France']);
@@ -147,6 +148,16 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   await page.evaluate(async () => { const h = await (await navigator.storage.getDirectory()).getFileHandle('Home Base setup.json'); const w = await h.createWritable(); await w.write('{"a":1}'); await w.close(); });
   await page.click('#setup-open'); await page.getByText('isn’t a Home Base setup file').waitFor(); assert.equal(await kept(), before);
   await page.click('.back'); await wait(async () => (await page.locator('.ev').count()) === 4, 'events after setup'); assert.equal(await page.locator('.tile').count(), 4);
+
+  // Leaving mid-download is not a failure.
+  const stale = () => page.evaluate(async () => { const { events } = await chrome.storage.local.get('events'); for (const k in events) events[k].at = 1; await chrome.storage.local.set({ events }); });
+  const complaints = []; page.on('console', (m) => ['warning', 'error'].includes(m.type()) && /did not update/.test(m.text()) && complaints.push(m.text()));
+  await stale(); calendarSlow = true; const asked = page.waitForRequest(/ical/); await page.reload(); await asked;
+  await page.goto('https://www.google.com/search?q=away'); calendarSlow = false;
+  await page.goto(settings);
+  assert.ok(await page.evaluate(async () => Object.values((await chrome.storage.local.get('events')).events).every((e) => !e.failed)), 'no failure saved');
+  assert.deepEqual(complaints, []);
+  await page.goto(base); await wait(async () => page.evaluate(async () => Object.values((await chrome.storage.local.get('events')).events).every((e) => e.at > 1)), 'updates on return');
 
   // Google unreachable: keep the last events and say so.
   calendarDown = true;
