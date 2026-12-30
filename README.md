@@ -17,6 +17,15 @@ A calm new tab for desktop Chrome: the time and date, Google search, to-dos from
 
 Don't click **Remove**: that also deletes your saved links and calendars.
 
+## Use on another computer
+
+1. On the first computer, open Settings and click **Save my setup**. Save the file somewhere private that both computers can reach, such as OneDrive.
+2. Install Home Base on the other computer.
+3. Open its Settings, click **Open a saved setup** and choose the file.
+4. Choose the to-do file there too. Chrome doesn't let that choice move between computers.
+
+The setup file contains private calendar links. Don't share it or add it to this repository.
+
 ## How to-dos work
 
 - Shows unfinished to-dos that are overdue, due today or undated. Later dates are behind a link.
@@ -27,7 +36,7 @@ Don't click **Remove**: that also deletes your saved links and calendars.
 
 ## Privacy
 
-Links, settings and calendar addresses stay on this computer. To find icons, Home Base asks each linked site, and sends the site's address to Google's icon service. The color icons in icon search are packed in. The black ones come from [Iconify](https://iconify.design), which receives only the search words.
+Links, settings and calendar addresses stay on this computer, unless you save a setup file. To find icons, Home Base asks each linked site, and sends the site's address to Google's icon service. The color icons in icon search are packed in. The black ones come from [Iconify](https://iconify.design), which receives only the search words.
 
 ## Development
 

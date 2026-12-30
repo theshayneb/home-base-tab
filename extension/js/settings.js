@@ -1,6 +1,7 @@
 import { calendarAddress } from './calendar.js';
 import { $, el } from './dom.js';
 import { chooseFile, connection, reconnect } from './file.js';
+import { readSetup, writeSetup } from './setup.js';
 import { CALENDARS, load, save } from './store.js';
 
 let calendars = [];
@@ -71,6 +72,68 @@ $('#calendar-add').addEventListener('click', async () => {
   drawCalendars();
   $('#calendars .calendar:last-child .cal-name').select();
 });
+
+// Another computer.
+const SETUP = { id: 'setup', startIn: 'documents', types: [{ description: 'Home Base setup', accept: { 'application/json': ['.json'] } }] };
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let waiting = null; // an opened setup that needs a yes before it replaces what is here
+
+function tell(message) {
+  $('#setup-note').textContent = message;
+  $('#setup-note').hidden = !message;
+}
+function ask(setup, message = '') {
+  waiting = setup;
+  $('#setup-sure p').textContent = message;
+  $('#setup-sure').hidden = !setup;
+}
+
+async function bringIn(setup) {
+  ask(null);
+  await chrome.storage.local.set({ links: setup.links, calendars: setup.calendars });
+  $(`[data-theme-pick=${setup.theme}]`).click();
+  calendars = structuredClone(setup.calendars);
+  drawCalendars();
+  const { state } = await connection();
+  tell(`Done. ${count(setup.links.length, 'link')} and ${count(setup.calendars.length, 'calendar')} are set up here.${state === 'none' ? ' Next, choose your to-do file above.' : ''}`);
+}
+
+$('#setup-save').addEventListener('click', async () => {
+  ask(null);
+  tell('');
+  try {
+    const handle = await showSaveFilePicker({ ...SETUP, suggestedName: 'Home Base setup.json' });
+    const text = writeSetup({ links: await load('links', []), calendars, theme: localStorage.getItem('theme') ?? 'auto' });
+    const writer = await handle.createWritable();
+    await writer.write(text);
+    await writer.close();
+    tell(`Saved as ${handle.name}.`);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    console.warn(error);
+    tell('That didn’t save. Try again, or pick a different folder.');
+  }
+});
+$('#setup-open').addEventListener('click', async () => {
+  ask(null);
+  tell('');
+  let setup;
+  try {
+    const [handle] = await showOpenFilePicker(SETUP);
+    setup = readSetup(await (await handle.getFile()).text());
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    console.warn(error);
+    return tell('That isn’t a Home Base setup file. Look for “Home Base setup.json”.');
+  }
+  const links = (await load('links', [])).length;
+  const linked = calendars.filter((c) => c.url).length;
+  if (!links && !linked) return bringIn(setup);
+  ask(setup, `This replaces the ${count(links, 'link')} and ${count(linked, 'connected calendar')} on this computer with ${count(setup.links.length, 'link')} and ${count(setup.calendars.length, 'calendar')} from the file.`);
+  $('#setup-replace').focus();
+});
+$('#setup-replace').addEventListener('click', () => waiting && bringIn(waiting));
+$('#setup-cancel').addEventListener('click', () => ask(null));
 
 calendars = structuredClone(await load('calendars', CALENDARS));
 drawCalendars();

@@ -128,6 +128,26 @@ const B = cal(ev(3, 'Dinner with friends', `:${flat(0)}T183000`, `:${flat(0)}T20
   assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
   await page.emulateMedia({ colorScheme: 'dark' }); await wait(async () => (await page.getAttribute('html', 'data-theme')) === 'dark', 'follows Windows'); await page.emulateMedia({ colorScheme: 'light' });
 
+  // Save the setup, lose everything, and bring it back.
+  const settings = base.replace('newtab', 'settings');
+  await page.goto(settings);
+  const pickers = () => page.evaluate(async () => {
+    const h = await (await navigator.storage.getDirectory()).getFileHandle('Home Base setup.json', { create: true });
+    window.showSaveFilePicker = async () => h; window.showOpenFilePicker = async () => [h];
+  });
+  const kept = () => page.evaluate(async () => { const { links, calendars } = await chrome.storage.local.get(['links', 'calendars']); return JSON.stringify([links, calendars].map((l) => l.map(({ id, ...rest }) => Object.entries(rest).sort()))); });
+  const before = await kept();
+  await pickers(); await page.click('#setup-save'); await page.getByText('Saved as Home Base setup.json').waitFor(); await shot('9-setup-saved');
+  await page.click('#setup-open'); await page.getByText('This replaces the 4 links and 2 connected calendars').waitFor(); await shot('9-setup-ask');
+  await page.click('#setup-cancel'); assert.ok(await page.locator('#setup-sure').isHidden());
+  await page.evaluate(() => chrome.storage.local.remove(['links', 'calendars', 'events'])); await page.reload(); await pickers();
+  await page.click('#setup-open'); await page.getByText('Done. 4 links and 2 calendars').waitFor();
+  assert.equal(await kept(), before);
+  assert.match(await page.getByLabel('Private iCal link').first().inputValue(), /private-1/);
+  await page.evaluate(async () => { const h = await (await navigator.storage.getDirectory()).getFileHandle('Home Base setup.json'); const w = await h.createWritable(); await w.write('{"a":1}'); await w.close(); });
+  await page.click('#setup-open'); await page.getByText('isn’t a Home Base setup file').waitFor(); assert.equal(await kept(), before);
+  await page.click('.back'); await wait(async () => (await page.locator('.ev').count()) === 4, 'events after setup'); assert.equal(await page.locator('.tile').count(), 4);
+
   // Google unreachable: keep the last events and say so.
   calendarDown = true;
   await page.evaluate(async () => { const { events } = await chrome.storage.local.get('events'); for (const k in events) events[k].at = 1; await chrome.storage.local.set({ events }); });
